@@ -1,0 +1,11 @@
+{
+  "name": "context-awareness",
+  "owner": { "name": "rimRasen" },
+  "plugins": [
+    {
+      "name": "context-awareness",
+      "source": "./",
+      "description": "Tells Claude how full its own context window is and how far auto-compaction is"
+    }
+  ]
+}
