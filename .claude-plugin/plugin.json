@@ -1,6 +1,6 @@
 {
   "name": "context-awareness",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Tells Claude, in one short line at a few fill levels, how full its own context window is and how far auto-compaction is",
   "author": { "name": "rimRasen", "url": "https://github.com/rimRasen" },
   "repository": "https://github.com/rimRasen/context-awareness",

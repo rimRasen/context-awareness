@@ -8,8 +8,21 @@ line to its context when the window passes 30, 50, 65, 75, 85, 90 or 95 percent 
 > Your context window as of the last request, newest input not counted: 204,000 of 400,000 tokens used (51%).
 > Auto-compaction at 368,000 (92%), 164,000 tokens away.
 
-From 85 percent on, the line also says that work continues automatically after compaction, and that decisions and next
-steps written in the project's own notes survive it in full. It never tells Claude to stop or to hurry.
+From 85 percent on, the line ends with:
+
+> Work continues automatically after it, so carry on as planned; decisions and next steps written in the project's own
+> notes survive it in full.
+
+With auto-compaction off, the line says so, and from 85 percent on it ends with "Good moment to have decisions and next
+steps written in the project's own notes." That is all the text the mod ever adds. It never tells Claude to stop.
+
+## Try it
+
+Once a session is past the first step (30 percent), ask for example:
+
+- "How much of your context window is left before auto-compaction?"
+- "Quote the newest line you were given about your context window."
+- "Going by what you know about your context window, would you read these five files whole or in parts?"
 
 ## Install
 
@@ -40,7 +53,8 @@ Turn it off with `claude plugin disable context-awareness@context-awareness`.
 - **Subagents** get no line, since the figures are the main conversation's.
 - **On failure** nothing is added, and the tool result or prompt goes on as it was. A measurement that takes longer than
   one second is skipped.
-- **Privacy:** no network calls, no files written, nothing logged.
+- **Privacy:** no network calls, no files written, nothing logged. The mod reads token counts, the model's name and the
+  session's id, all inside Claude Code. It doesn't read your messages, files or tool results, and collects nothing.
 
 ## Limits
 
@@ -53,5 +67,9 @@ Turn it off with `claude plugin disable context-awareness@context-awareness`.
 
 The steps are `STEPS` in `hooks/report.ts`, the wording is `lineFor` in the same file. Check a change with
 `claude plugin validate .` and `claude plugin test .`.
+
+## Help
+
+Questions and bugs: https://github.com/rimRasen/context-awareness/issues
 
 MIT license.

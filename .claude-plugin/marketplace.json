@@ -1,5 +1,6 @@
 {
   "name": "context-awareness",
+  "description": "A mod that tells Claude how full its own context window is",
   "owner": { "name": "rimRasen" },
   "plugins": [
     {
