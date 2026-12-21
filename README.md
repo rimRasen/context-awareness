@@ -56,6 +56,22 @@ Turn it off with `claude plugin disable context-awareness@context-awareness`.
 - **Privacy:** no network calls, no files written, nothing logged. The mod reads token counts, the model's name and the
   session's id, all inside Claude Code. It doesn't read your messages, files or tool results, and collects nothing.
 
+## Does it improve results?
+
+Not measurably, in the one kind of task tested. The same job was run with the mod on and off: read long logs one by one,
+collect facts, write them all down at the end, with at least one compaction on the way. A script scored the answers.
+
+| Job | Pairs of runs | Correct, on / off | Notes saved before compaction, on / off | Mean cost | Mean time |
+|---|---|---|---|---|---|
+| Haiku 5.5, 96 facts | 12 | 100% / 100% | 12 of 12 / 0 of 12 | +8% | +20% |
+| Haiku 5.5, 600 facts | 8 | 100% / 100% | 8 of 8 / 0 of 8 | +2% (may be chance) | +8% (may be chance) |
+| Opus 5.6, 96 facts | 3 | 100% / 100% | 1 of 3 / 0 of 3 | +2% (may be chance) | +9% (may be chance) |
+
+- What changed is what Claude knows and does. Asked for its window size and compaction point, Haiku was right in 6 of 6
+  runs with the mod and in 0 of 6 without it. It also saved notes before compaction, which it never did otherwise.
+- The compaction summary kept every fact by itself, so those notes were not needed here.
+- Not tested: long work that rests on decisions and their reasons, which a summary may keep less well.
+
 ## Limits
 
 - The figure doesn't include the tool result or prompt it arrives with. After a very large read, the window is fuller
