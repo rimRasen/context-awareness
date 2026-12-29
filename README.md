@@ -50,6 +50,13 @@ tells Claude how to explain, check and remove it. Unzip it into `~/.claude/skill
 session. Delete the folder to uninstall. No settings file is touched. Use this or the plugin install, not both. It only
 works where the folder stays on disk, so not on marketplaces that load a skill's text into the chat.
 
+### Without the mod: a skill that checks on demand
+
+`agensi/context-window-check/` is a separate skill for places that can't install a mod. It has no hooks: Claude runs a
+small Python script when you ask about context, or before long work, and gets advice on compacting and handing off. It
+doesn't warn by itself, which is what the mod is for. `python agensi/build_zip.py` checks the marketplace's packaging
+rules and builds the zip; `python -m unittest discover -s agensi/tests` runs its tests.
+
 ## How it behaves
 
 - **When:** after a tool result, so it also works inside long turns, or beside your next prompt. One line per step, never
