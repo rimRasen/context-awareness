@@ -2,7 +2,7 @@
 name: context-window-check
 description: Measures how full your own context window is and says what to do about it. In Claude Code it gives real token counts, not a guess. Run it BEFORE you start any long job (a migration, a refactor, going through many files, a plan with many steps), before you read the first file, and again when a session has run long. Also use it when the user asks how much context is left, whether to compact or start a new session, or whether a task still fits. Not for small, quick tasks.
 summary: Checks how full your AI agent's context window really is, and what to do before it runs out.
-version: 1.0.0
+version: 1.0.1
 tags: context-window, tokens, claude-code, handoff, compaction
 keywords: context left, context usage, token count, auto-compact, long session, hand-off note
 use_cases: Check how much context is left; Decide whether a big task fits in this session; Write a hand-off note before compacting or starting a new session
@@ -30,11 +30,15 @@ Window: 400,000 tokens, 51% used.
 Level: FILLING: read selectively; write decisions down as they are made.
 ```
 
-- It reads token counts from the session's own transcript, and asks Claude Code's `/context` command for the window
-  size in a second, temporary process. If this session was never compacted, it also looks up at how many tokens other
-  recent sessions on this computer were. No message text is printed, and the script itself sends nothing anywhere.
+- It reads token counts from the session's own transcript, the auto-compact window from Claude Code's settings, and the
+  window size from the `/context` command, run in a second, temporary process. If the setting is automatic and this
+  session was never compacted, it also looks up at how many tokens other recent sessions on this computer were. No
+  message text is printed, and the script itself sends nothing anywhere.
 - Repeat every `Note:` line that it prints to the user: it says what is uncertain.
 - If the user has told you the window size, or `/context` showed it, add `--window 400000` (with that number).
+- If a note says that the limit is uncertain and the answer depends on it, ask the user to type `/context`, then run the
+  script again with the size it shows. To settle it for good, the user can set a fixed limit with, for example,
+  `/autocompact 400k`. That changes when their sessions are compacted, so mention it, but don't push it.
 - In a subagent it measures the main session, not the subagent. Say so.
 
 **If the script can't run or can't measure:** ask the user to type `/context` and tell you the figure. You can't run that
@@ -103,8 +107,9 @@ Tested with Claude Code 2.1.358 on Windows. The script needs Python 3.8+ and per
 ## Limits
 
 - It measures when it is used. It doesn't watch in the background or warn on its own.
-- The tokens used are Claude Code's own count. The limit is less certain when the window size is set to automatic, because
-  Claude Code can then report a larger window than this session has. A `Note:` line says when that seems to be so.
+- The tokens used are Claude Code's own count. The limit is just as reliable when the auto-compact window is set to a
+  number. When it is on automatic, Claude Code can report a larger window than this session has. The script then goes by
+  earlier compactions, or prints a `Note:` that the limit may be too high.
 - It can't see a window size that was set with a launch option such as `--autocompact`. Pass that size with `--window`.
 - The figure is as of the last request, so a very large file read a moment ago may not be counted yet.
 - It saves no tokens by itself. Loading it uses about 4,000, script included.

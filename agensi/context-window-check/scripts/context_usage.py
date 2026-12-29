@@ -6,8 +6,10 @@ Needs Python 3.8+ and nothing else. Its sources are all on this computer:
 1. The session's transcript, which records the token counts of every request, and where the session was compacted.
 2. Claude Code's own /context command, run in a second, temporary Claude Code process, for the size of the window. It
    takes no model turn, runs none of the user's hooks and saves no session.
-3. If this session was never compacted: where other sessions of the last two weeks with the same model were.
-Only token counts, model names and dates are used. No message text is printed, stored or sent.
+3. Claude Code's settings, for one value: the auto-compact window.
+4. If that value is automatic and this session was never compacted: where other sessions of the last two weeks with the
+   same model were.
+Only token counts, model names, dates and that setting are used. No message text is printed, stored or sent.
 """
 import argparse
 import json
@@ -86,9 +88,35 @@ def compaction_elsewhere(model, now):
     return None
 
 
-def tokens(text):
-    number, unit = re.fullmatch(r"([\d.,]+)\s*([km]?)", text.strip().lower()).groups()
+def tokens(value):
+    """Reads 400000, "400k" or "1m". None for anything else, such as "auto"."""
+    match = re.fullmatch(r"(\d[\d,]*(?:\.\d+)?)\s*([km]?)", str(value).strip().lower())
+    if not match:
+        return None
+    number, unit = match.groups()
     return round(float(number.replace(",", "")) * {"": 1, "k": 1_000, "m": 1_000_000}[unit])
+
+
+def fixed_window(model):
+    """The auto-compact window if the user set it to a number, or None if it is automatic."""
+    variable = tokens(os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW", ""))
+    if variable:
+        return variable
+    model = re.sub(r"-\d{8}$", "", model or "")  # settings name a model without its date
+    project = Path.cwd() / ".claude"
+    for path in (project / "settings.local.json", project / "settings.json", projects_folder().parent / "settings.json"):
+        try:
+            settings = json.loads(path.read_text("utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(settings, dict):
+            continue
+        models = settings.get("modelSettings")
+        own = models.get(model) if isinstance(models, dict) else None
+        for place in (own, settings):  # within one file, the model's own value wins
+            if isinstance(place, dict) and place.get("autoCompactWindow"):
+                return tokens(place["autoCompactWindow"])
+    return None
 
 
 def parse_context(text):
@@ -144,34 +172,48 @@ def main():
         print("Can't measure: no Claude Code session found here. Ask the user to run /context, or estimate.")
         return 1
     used, compacted_at, model = read_transcript(path)
-    answer = None if args.window else ask_claude_code(path.stem)
+    answer = ask_claude_code(path.stem)
     if not used and answer:
         used = answer[0]
     if not used:
         print("Can't measure: this session has no token counts yet. Ask the user to run /context.")
         return 1
 
-    window = args.window or (answer[1] if answer else None)
-    compacts_at = answer[1] - answer[2] if answer and answer[2] else None
     notes = []
     if guessed:
         notes.append("session id unknown, so this is the newest session in this folder; it may be another one.")
+    window = answer[1] if answer else None
+    fixed = args.window or fixed_window(model)
+    if args.window or (fixed and (not window or window > fixed)):  # a model's window can be smaller than the setting
+        window = fixed
     if window and used > window:
         notes.append(f"the reported window of {window:,} can't be right, so it is ignored.")
-        window = compacts_at = None
-    # With an automatic window size, the second process can report a larger window than the one this session has. Where
-    # compaction really happened is better evidence.
-    where = "this session"
-    if not compacted_at:
-        compacted_at, where = compaction_elsewhere(model, time.time()), "a recent session with the same model"
+        window = None
+    compacts_at = window - answer[2] if window and answer and answer[2] else None
     expected = compacts_at or window
-    if compacted_at and used < compacted_at and (not expected or compacted_at < expected * 0.9):
-        if window:
-            notes.append(f"Claude Code reports a window of {window:,} tokens, but {where} was compacted at "
-                         f"{compacted_at:,}, so that is used here. The user's /context shows which is right.")
-        else:
-            notes.append(f"the window size is unknown; {where} was compacted at {compacted_at:,}, so that is used here.")
-        window, compacts_at = None, compacted_at
+
+    def well_below(limit):
+        return bool(limit) and used < limit and (not expected or limit < expected * 0.9)
+
+    if fixed and window:
+        # The number is known, so older compactions, perhaps from before a change of the setting, don't overrule it.
+        if not args.window and well_below(compacted_at):
+            notes.append(f"this session was compacted at {compacted_at:,} tokens before. If the limit wasn't raised "
+                         "since, expect it there again.")
+    else:
+        # On automatic, the second process can report a larger window than this session has, for minutes at a time.
+        # Where compaction really happened is better evidence.
+        where = "this session"
+        if not compacted_at:
+            compacted_at, where = compaction_elsewhere(model, time.time()), "a recent session with the same model"
+        if well_below(compacted_at):
+            reported = f"Claude Code reports a window of {window:,} tokens" if window else "the window size is unknown"
+            notes.append(f"{reported}, but {where} was compacted at {compacted_at:,}, so that is used here. The user's "
+                         "/context shows which is right.")
+            window, compacts_at = None, compacted_at
+        elif window and window > 200_000 and not compacted_at:
+            notes.append(f"the window size is on automatic, so {window:,} tokens may be more than this session has. "
+                         "The user's /context shows the real size.")
     print(report(used, window, compacts_at, notes))
     return 0
 

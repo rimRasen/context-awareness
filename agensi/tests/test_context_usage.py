@@ -39,16 +39,18 @@ def compaction(trigger, before, after):
 
 class ContextUsage(unittest.TestCase):
     def run_script(self, entries, answer=(0, 400_000, 33_000), args=("--session", "abc-1"), tail="",
-                   others=()):
+                   others=(), settings=None, variable=None):
         with tempfile.TemporaryDirectory() as home:
             folder = Path(home, "projects", "C--work")
             folder.mkdir(parents=True)
             text = "".join(json.dumps(entry) + "\n" for entry in entries) + tail
             Path(folder, "abc-1.jsonl").write_text(text, "utf-8")
+            Path(home, "settings.json").write_text(json.dumps(settings or {}), "utf-8")
             if others:
                 Path(folder, "other.jsonl").write_text("".join(json.dumps(e) + "\n" for e in others), "utf-8")
             out = io.StringIO()
-            with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": home}), \
+            env = {"CLAUDE_CONFIG_DIR": home, "CLAUDE_CODE_AUTO_COMPACT_WINDOW": variable or ""}
+            with mock.patch.dict(os.environ, env), \
                     mock.patch.object(cu, "ask_claude_code", return_value=answer), \
                     mock.patch("sys.argv", ["context_usage.py", *args]), contextlib.redirect_stdout(out):
                 code = cu.main()
@@ -86,7 +88,7 @@ class ContextUsage(unittest.TestCase):
 
     def test_manual_compaction_says_nothing_about_the_limit(self):
         out = self.run_script([compaction("manual", 90_000, 10_000), reply(20_000)])[1]
-        self.assertNotIn("Note:", out)
+        self.assertNotIn("was compacted at", out)
 
     def test_without_window_there_is_no_percentage(self):
         code, out = self.run_script([reply(100_000)], answer=None)
@@ -131,7 +133,63 @@ class ContextUsage(unittest.TestCase):
             mine = {**reply(100_000), "message": {**reply(100_000)["message"], "model": model}}
             out = self.run_script([mine], answer=(0, 1_000_000, 33_000), others=other)[1]
             self.assertIn(expected, out)
+
+    # A limit set to a number is trusted; on automatic, a second process may report a larger window than the session has.
+    OLD = [compaction("auto", 160_000, 9_000), {**reply(90_000), "message": {**reply(90_000)["message"], "model": "m"}}]
+
+    def mine(self, model="m"):
+        return {**reply(100_000), "message": {**reply(100_000)["message"], "model": model}}
+
+    def test_fixed_limit_beats_older_compactions(self):
+        for settings in ({"modelSettings": {"m": {"autoCompactWindow": 1_000_000}}}, {"autoCompactWindow": 1_000_000}):
+            out = self.run_script([self.mine()], answer=(0, 1_000_000, 33_000), others=self.OLD, settings=settings)[1]
+            self.assertIn("at about 967,000", out)
+            self.assertNotIn("Note:", out)
+
+    def test_automatic_for_the_model_beats_the_general_number(self):
+        settings = {"autoCompactWindow": 1_000_000, "modelSettings": {"m": {"autoCompactWindow": "auto"}}}
+        out = self.run_script([self.mine()], answer=(0, 1_000_000, 33_000), others=self.OLD, settings=settings)[1]
+        self.assertIn("at about 160,000", out)
+
+    def test_number_for_another_model_does_not_count(self):
+        settings = {"modelSettings": {"m-5": {"autoCompactWindow": 1_000_000}}}
+        out = self.run_script([self.mine("m-5-6")], answer=(0, 1_000_000, 33_000), settings=settings)[1]
+        self.assertIn("Note: the window size is on automatic", out)
+        out = self.run_script([self.mine("m-5-20261001")], answer=(0, 1_000_000, 33_000), settings=settings)[1]
         self.assertNotIn("Note:", out)
+
+    def test_variable_beats_the_settings(self):
+        out = self.run_script([self.mine()], answer=(0, 1_000_000, 33_000), variable="300k",
+                              settings={"autoCompactWindow": 1_000_000})[1]
+        self.assertIn("at about 267,000", out)
+        self.assertIn("Window: 300,000 tokens", out)
+
+    def test_model_can_be_smaller_than_the_fixed_limit(self):
+        out = self.run_script([self.mine()], answer=(0, 200_000, 33_000), settings={"autoCompactWindow": 1_000_000})[1]
+        self.assertIn("at about 167,000", out)
+
+    def test_fixed_limit_with_an_earlier_compaction_in_this_session(self):
+        out = self.run_script([compaction("auto", 160_000, 9_000), self.mine()], answer=(0, 1_000_000, 33_000),
+                              settings={"autoCompactWindow": 1_000_000})[1]
+        self.assertIn("at about 967,000", out)
+        self.assertIn("Note: this session was compacted at 160,000", out)
+
+    def test_automatic_without_evidence_warns(self):
+        out = self.run_script([self.mine()], answer=(0, 1_000_000, 33_000))[1]
+        self.assertIn("Note: the window size is on automatic", out)
+        self.assertNotIn("Note:", self.run_script([self.mine()], answer=(0, 200_000, 33_000))[1])
+        agrees = [compaction("auto", 960_000, 9_000), self.OLD[1]]
+        self.assertNotIn("Note:", self.run_script([self.mine()], answer=(0, 1_000_000, 33_000), others=agrees)[1])
+
+    def test_given_window_keeps_the_reserve(self):
+        out = self.run_script([self.mine()], answer=(0, 1_000_000, 33_000), others=self.OLD,
+                              args=("--session", "abc-1", "--window", "400000"))[1]
+        self.assertIn("at about 367,000", out)
+        self.assertNotIn("Note:", out)
+
+    def test_broken_settings_are_ignored(self):
+        for settings in ([], {"modelSettings": 5, "autoCompactWindow": {}}, {"autoCompactWindow": "lots"}):
+            self.assertIn("about 100,000 tokens", self.run_script([self.mine()], settings=settings)[1])
 
     def test_command_never_goes_through_a_shell(self):
         done = mock.Mock(stdout=CONTEXT.encode())
