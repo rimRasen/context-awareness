@@ -43,6 +43,13 @@ then Add plugin.
 
 Turn it off with `claude plugin disable context-awareness@context-awareness`.
 
+### As a skills folder
+
+`python scripts/build_skill_zip.py` builds `dist/context-awareness-skill-<version>.zip`: the mod plus a `SKILL.md` that
+tells Claude how to explain, check and remove it. Unzip it into `~/.claude/skills/context-awareness/` and start a new
+session. Delete the folder to uninstall. No settings file is touched. Use this or the plugin install, not both. It only
+works where the folder stays on disk, so not on marketplaces that load a skill's text into the chat.
+
 ## How it behaves
 
 - **When:** after a tool result, so it also works inside long turns, or beside your next prompt. One line per step, never
